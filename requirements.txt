@@ -1,0 +1,25 @@
+# Datos
+pandas
+numpy
+pyarrow
+openpyxl
+geopandas
+
+# Modelación
+scikit-learn
+scipy
+lightgbm
+xgboost
+quantile-forest
+shap
+
+# Visualización y tablero
+matplotlib
+seaborn
+streamlit
+
+# Notebooks
+ipykernel
+nbconvert
+nbstripout
+statsmodels

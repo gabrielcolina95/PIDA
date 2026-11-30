@@ -1,0 +1,21 @@
+# Fuentes crudas: nunca se suben
+BDD/
+BDD_anterior/
+Paquete_PIDA/
+
+# Contexto de trabajo y documentos de la certificación: no van al repo
+AGENTS.md
+CLAUDE.md
+Archivos/
+Entregas/
+
+# Bitácora del proyecto (por ahora no se sube)
+docs/
+
+# Datos intermedios: llevan nombres reales de pozos
+data/
+
+# Entorno de Python
+.venv/
+__pycache__/
+.ipynb_checkpoints/
