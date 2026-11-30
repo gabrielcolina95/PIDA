@@ -1,18 +1,8 @@
-"""Seudonimización de pozos y campos.
-
-Regla del proyecto: en todo lo que se entrega (tablero, gráficas, tablas, presentación)
-ningún pozo ni campo aparece con su nombre real.
-
-- Campo: `campo_ficticio` (CAMPO-0001...).
-- Pozo: `id_pozo` (primeros 8 caracteres del SHA-256 del Identificador) y `pozo_ficticio`
-  (POZO-00001...).
-
-Los nombres ficticios se asignan UNA sola vez, en orden aleatorio con semilla fija (no
-alfabético, para que el número no delate el nombre), y se guardan en data/ref/. Nunca se
-regeneran: si aparecen pozos o campos nuevos, toman los números siguientes.
-
-Los archivos de data/ref/ son la tabla de equivalencias y NO se suben a ningún lado.
-"""
+"""Seudonimización: en todo lo que se entrega, ningún pozo ni campo sale con su nombre real.
+Los nombres ficticios se asignan UNA sola vez y se guardan en data/ref/, que NO se sube a ningún lado."""
+#campo: campo_ficticio (CAMPO-0001...). pozo: id_pozo (primeros 8 caracteres del SHA-256 del Identificador) y pozo_ficticio (POZO-00001...)
+#el orden es aleatorio con semilla fija (no alfabético, para que el número no delate el nombre)
+#nunca se regeneran: si salen pozos o campos nuevos, toman los números siguientes
 from pathlib import Path
 import hashlib
 
@@ -25,7 +15,7 @@ F_CAMPOS = DIR_REF / "campos_ficticios.csv"
 F_POZOS = DIR_REF / "pozos_ficticios.csv"
 SEMILLA = 20261129
 
-# Columnas que identifican a un pozo o a un campo, o que permiten ubicarlo: nunca salen
+#columnas que identifican a un pozo o a un campo, o que dejan ubicarlo: nunca salen
 COLUMNAS_SENSIBLES = ["Identificador", "nombre", "nombre_norm", "campo_id", "campo", "latitud", "longitud", "asignacion"]
 
 _cache = {}
@@ -37,11 +27,8 @@ def id_pozo(identificador):
 
 
 def _asignar(llaves, archivo, col_llave, col_ficticio, prefijo, ancho, extra=None):
-    """Asigna nombres ficticios a las llaves que aún no tienen y guarda la tabla.
-
-    Las llaves ya asignadas conservan su nombre. Las nuevas se barajan con la semilla fija
-    y toman los números siguientes al mayor ya usado.
-    """
+    """Asigna nombres ficticios a las llaves que aún no tienen y guarda la tabla."""
+    #las ya asignadas conservan su nombre; las nuevas se barajan con la semilla fija y toman los números que siguen al mayor ya usado
     llaves = pd.Index(pd.unique(pd.Series(llaves).dropna()))
     if archivo.exists():
         tabla = pd.read_csv(archivo, dtype=str, encoding="utf-8-sig")
@@ -85,15 +72,9 @@ def _mapas():
 
 
 def seudonimizar(df, col_pozo="Identificador", col_campo="campo_id", quitar=COLUMNAS_SENSIBLES):
-    """Reemplaza el pozo y el campo de una tabla por sus nombres ficticios.
-
-    Agrega `id_pozo` y `pozo` (ficticio) a partir de `col_pozo`, y `campo` (ficticio) a partir
-    de `col_campo`; después quita todas las columnas de `quitar` (identificadores reales,
-    nombres y coordenadas). Lanza un error si algún pozo o campo no tiene nombre ficticio:
-    primero hay que correr `actualizar_pozos` / `actualizar_campos`.
-
-    Todo lo que usa el tablero pasa por esta función.
-    """
+    """Cambia el pozo y el campo de una tabla por sus nombres ficticios y quita las columnas de `quitar`; todo lo que usa el tablero pasa por aquí."""
+    #agrega id_pozo y pozo (ficticio) desde col_pozo, y campo (ficticio) desde col_campo
+    #si truena por pozos o campos sin nombre ficticio, primero hay que correr actualizar_pozos / actualizar_campos
     m = _mapas()
     out = df.copy()
     nuevas = {}

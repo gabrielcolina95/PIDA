@@ -1,11 +1,7 @@
-"""Tablero del PIDA: pronóstico de producción de aceite por pozo.
-
-    .venv\\Scripts\\python -m streamlit run app\\app.py
-
-Lee solo los archivos de data/app/, que ya vienen seudonimizados (los genera
-app/preparar_datos.py). Los pronósticos de las vistas 1, 2, 3 y 5 están precalculados;
-solo el pozo tipo se calcula en vivo.
-"""
+"""Tablero del PIDA: pronóstico de producción de aceite por pozo. Lee solo data/app/, que ya viene seudonimizado."""
+#se corre con: .venv\Scripts\python -m streamlit run app\app.py
+#los archivos los genera app/preparar_datos.py. Los pronósticos de las vistas 1, 2, 3 y 5 ya vienen calculados;
+#solo el pozo tipo se calcula en vivo
 from pathlib import Path
 import json
 import sys
@@ -24,7 +20,7 @@ from src import pozo_tipo as pt
 
 APP = RAIZ / "data" / "app"
 
-# Colores por función (paleta validada para daltonismo; el orden no se cambia)
+#colores por función (paleta validada para daltonismo; el orden no se cambia)
 AZUL, NARANJA, AQUA, ROJO = "#257de0", "#f47230", "#00b894", "#ec4647"
 AZUL_CLARO, GRIS, TINTA = "#b6d5f8", "#9c9c9c", "#191919"
 SERIES = {"Modelo": AZUL, "Arps": NARANJA, "Real": AQUA}
@@ -33,7 +29,7 @@ st.set_page_config(page_title="Pronóstico de aceite por pozo", layout="wide")
 alt.data_transformers.disable_max_rows()
 
 
-# ------------------------------------------------------------------ datos
+# ---- DATOS ----
 @st.cache_data
 def cargar():
     pron = pd.read_parquet(APP / "pronosticos.parquet")
@@ -60,7 +56,7 @@ def cargar_modelo_pozo_tipo():
 
 
 def miles(x, sufijo=" bbl"):
-    """Número con separador de miles; en millones si es grande."""
+    """Regresa el número con separador de miles; en millones si es grande."""
     if x is None or pd.isna(x):
         return "sin dato"
     if abs(x) >= 1e6:
@@ -76,13 +72,59 @@ def con_estilo(grafica, alto=320):
     return grafica.properties(height=alto).configure_view(stroke=None).configure_axis(gridColor="#ececec", domainColor="#cfcfcf", tickColor="#cfcfcf", labelColor="#666666", titleColor="#666666")
 
 
+VENTANAS = {"3 años": 36, "5 años": 60, "Todo": None}
+TONOS = ["#00695c", "#00917a", "#00b894", "#5fd4bb", "#a8e8da"]  # del productor mayor al menor; «Otros» va en gris
+PUNTOS = {"Modelo (P50)": AZUL, "Arps": NARANJA, "Real": TINTA}
+
+
+def elegir_ventana(clave):
+    """Cuánta historia se ve antes del corte: con menos años, el año pronosticado ocupa más espacio."""
+    return VENTANAS[st.radio("Historia", list(VENTANAS), index=0, horizontal=True, key=clave)]
+
+
+def area_apilada(g, por, fecha, meses_atras):
+    """Producción mensual apilada por grupo (pozo o campo) y, en el año pronosticado, el promedio del modelo, de Arps y el real."""
+    h = D["hist"].merge(g[["id_pozo", por]], on="id_pozo")
+    fin = fecha + pd.DateOffset(months=11)
+    inicio = h["fecha"].min() if meses_atras is None else fecha - pd.DateOffset(months=meses_atras)
+    h = h[(h["fecha"] >= inicio) & (h["fecha"] <= fin)]
+    #los cinco que más produjeron en la ventana se ven por separado; el resto se junta
+    orden = h.groupby(por)["qo_bpd"].sum().sort_values(ascending=False)
+    primeros = orden.index[:len(TONOS)].tolist()
+    h = h.assign(grupo=h[por].where(h[por].isin(primeros), "Otros"))
+    grupos = primeros + (["Otros"] if len(orden) > len(TONOS) else [])
+    meses = pd.date_range(inicio, min(fin, h["fecha"].max()), freq="MS")
+    apilado = h.groupby(["grupo", "fecha"])["qo_bpd"].sum().unstack("grupo").reindex(index=meses, columns=grupos).fillna(0.0)
+    apilado = apilado.rename_axis("fecha").reset_index().melt("fecha", var_name="grupo", value_name="bpd")
+    apilado["orden"] = apilado["grupo"].map({n: i for i, n in enumerate(grupos)})
+    areas = alt.Chart(apilado).mark_area(stroke="white", strokeWidth=0.6).encode(
+        x=alt.X("fecha:T", title=None), y=alt.Y("bpd:Q", stack="zero", title="Aceite (bpd)"),
+        color=alt.Color("grupo:N", scale=alt.Scale(domain=grupos, range=TONOS[:len(primeros)] + ["#c9c9c9"]), legend=alt.Legend(title=None, orient="top")),
+        order=alt.Order("orden:Q"), tooltip=["grupo", alt.Tooltip("fecha:T", format="%b %Y"), alt.Tooltip("bpd:Q", title="bpd", format=",.0f")])
+
+    #el pronóstico es un volumen de 12 meses: lo dibujamos como gasto promedio de ese año, igual que el real
+    dias = float(pd.date_range(fecha, periods=12, freq="MS").days_in_month.to_numpy().sum())
+    valores = {"Modelo (P50)": g["p50"].sum() / dias, "Arps": g["arps"].sum() / dias}
+    if g["real"].notnull().any():
+        valores["Real"] = g["real"].sum() / dias
+    marcas = pd.DataFrame({"serie": list(valores), "bpd": list(valores.values()), "desde": fecha, "hasta": fin, "medio": fecha + pd.DateOffset(months=5, days=15)})
+    color = alt.Color("serie:N", scale=alt.Scale(domain=list(PUNTOS), range=list(PUNTOS.values())), legend=alt.Legend(title="Promedio del año pronosticado", orient="top"))
+    info = ["serie", alt.Tooltip("bpd:Q", title="bpd promedio", format=",.0f")]
+    rango = pd.DataFrame({"desde": [fecha], "hasta": [fin], "p90": [g["p90"].sum() / dias], "p10": [g["p10"].sum() / dias]})
+    banda = alt.Chart(rango).mark_rect(color=AZUL, opacity=0.18).encode(x="desde:T", x2="hasta:T", y="p90:Q", y2="p10:Q", tooltip=[alt.Tooltip("p90:Q", title="P90 (bpd)", format=",.0f"), alt.Tooltip("p10:Q", title="P10 (bpd)", format=",.0f")])
+    tramos = alt.Chart(marcas).mark_rule(strokeWidth=2.5).encode(x="desde:T", x2="hasta:T", y="bpd:Q", color=color, tooltip=info)
+    puntos = alt.Chart(marcas).mark_point(size=130, filled=True, opacity=1, stroke="white", strokeWidth=1.5).encode(x="medio:T", y="bpd:Q", color=color, tooltip=info)
+    corte_ = alt.Chart(pd.DataFrame({"fecha": [fecha]})).mark_rule(color=GRIS, strokeDash=[4, 4]).encode(x="fecha:T")
+    return con_estilo(alt.layer(areas, banda, alt.layer(tramos, puntos), corte_).resolve_scale(color="independent"), 380)
+
+
 if not (APP / "pronosticos.parquet").exists():
     st.error("Faltan los archivos del tablero. Genera primero los datos con:  python app/preparar_datos.py")
     st.stop()
 D = cargar()
 pron, META = D["pron"], D["meta"]
 
-# ------------------------------------------------------------------ barra lateral
+# ---- BARRA LATERAL ----
 with st.sidebar:
     st.title("Pronóstico de aceite")
     vista = st.radio("Vista", ["Resumen", "Pozo", "Campo", "Pozo tipo", "Desempeño del modelo"])
@@ -103,7 +145,7 @@ with st.sidebar:
 tiene_real = vista != "Pozo tipo" and base["real"].notnull().any()
 
 
-# ------------------------------------------------------------------ vista 1: resumen
+# ---- VISTA 1: RESUMEN ----
 def vista_resumen():
     st.header("Resumen")
     st.caption(f"Corte {etiqueta_corte[corte]}. Modelo: {META['modelo_escenario1']}.")
@@ -121,9 +163,13 @@ def vista_resumen():
         c3.metric("Conservador (P90)", miles(base["p90"].sum()))
         c4.metric("Optimista (P10)", miles(base["p10"].sum()))
 
+    st.subheader("Producción y pronóstico")
+    st.altair_chart(area_apilada(base, "campo", base["fecha_corte"].iloc[0], elegir_ventana("ventana_resumen")), width="stretch")
+    st.caption("Áreas: producción mensual de los pozos con pronóstico en este corte, apilada por campo. A la derecha de la línea punteada, el año pronosticado: cada punto es el gasto promedio de esos 12 meses y la banda azul, el rango P90-P10 (suma de los escenarios de los pozos).")
+
     izq, der = st.columns([3, 2])
     with izq:
-        opciones = ["Pronóstico P50"] + (["Error del modelo"] if tiene_real else [])
+        opciones =["Pronóstico P50"] + (["Error del modelo"] if tiene_real else [])
         color_por = st.radio("Colorear por", opciones, horizontal=True)
         m = base.dropna(subset=["x_km", "y_km"]).copy()
         m["Pronóstico P50 (bbl)"] = m["p50"].round(0)
@@ -149,7 +195,7 @@ def vista_resumen():
         st.caption("P90 y P10 por campo son la suma de los escenarios de sus pozos: un rango más amplio que el real del campo.")
 
 
-# ------------------------------------------------------------------ vista 2: pozo
+# ---- VISTA 2: POZO ----
 def vista_pozo():
     st.header("Pozo")
     if base.empty:
@@ -171,9 +217,10 @@ def vista_pozo():
     else:
         c4.metric("Arps", miles(f["arps"]))
 
-    # Historia, curva de Arps y pronóstico, todo en bpd (un solo eje)
+    #historia, curva de Arps y pronóstico, todo en bpd (un solo eje)
     h = D["hist"][D["hist"]["id_pozo"] == f["id_pozo"]]
-    meses = pd.date_range(fecha - pd.DateOffset(months=36), fecha + pd.DateOffset(months=11), freq="MS")
+    atras = elegir_ventana("ventana_pozo")
+    meses = pd.date_range(h["fecha"].min() if atras is None else fecha - pd.DateOffset(months=atras), fecha + pd.DateOffset(months=11), freq="MS")
     serie = h.set_index("fecha")["qo_bpd"].reindex(meses)
     serie[(serie.index < fecha) | pd.notnull(f["real"])] = serie[(serie.index < fecha) | pd.notnull(f["real"])].fillna(0.0)
     real = pd.DataFrame({"fecha": meses, "bpd": serie.to_numpy(), "serie": "Real"}).dropna()
@@ -196,8 +243,13 @@ def vista_pozo():
     capas.append(alt.Chart(lineas).mark_line(strokeWidth=2).encode(x=eje_x, y="bpd:Q", color=alt.Color("serie:N", scale=escala, legend=alt.Legend(title=None, orient="top")),
                                                                  tooltip=["serie", alt.Tooltip("fecha:T", format="%b %Y"), alt.Tooltip("bpd:Q", title="bpd", format=",.0f")]))
     capas.append(alt.Chart(pd.DataFrame({"fecha": [fecha]})).mark_rule(color=GRIS, strokeDash=[4, 4]).encode(x="fecha:T"))
+    #puntos a media ventana: el promedio del año según el modelo y el que de verdad se dio
+    medio = fecha + pd.DateOffset(months=5, days=15)
+    marcas = [{"fecha": medio, "bpd": f["p50"] / dias, "serie": "Modelo"}] + ([{"fecha": medio, "bpd": f["real"] / dias, "serie": "Real"}] if pd.notnull(f["real"]) else [])
+    capas.append(alt.Chart(pd.DataFrame(marcas)).mark_point(size=130, filled=True, opacity=1, stroke="white", strokeWidth=1.5).encode(
+        x="fecha:T", y="bpd:Q", color=alt.Color("serie:N", scale=escala, legend=None), tooltip=["serie", alt.Tooltip("bpd:Q", title="bpd promedio del año", format=",.0f")]))
     st.altair_chart(con_estilo(alt.layer(*capas), 340), width="stretch")
-    st.caption("Línea punteada: fecha de corte. La banda azul es el rango P90-P10 del modelo, como gasto promedio de los 12 meses.")
+    st.caption("Línea punteada: fecha de corte. La banda azul es el rango P90-P10 del modelo, como gasto promedio de los 12 meses. Los puntos comparan ese promedio: el del modelo (azul) contra el real (verde).")
 
     e = D["expl"][(D["expl"]["id_pozo"] == f["id_pozo"]) & (D["expl"]["fecha_corte"] == fecha)]
     if not e.empty:
@@ -211,7 +263,7 @@ def vista_pozo():
         st.caption("Las seis variables con más efecto, respecto a suponer que el pozo sigue igual que su último mes.")
 
 
-# ------------------------------------------------------------------ vista 3: campo
+# ---- VISTA 3: CAMPO ----
 def vista_campo():
     st.header("Campo")
     if base.empty:
@@ -231,7 +283,11 @@ def vista_campo():
         c3.metric("Conservador (P90)", miles(g["p90"].sum()))
         c4.metric("Optimista (P10)", miles(g["p10"].sum()))
 
-    # El campo en todos los cortes: real contra modelo y Arps
+    st.altair_chart(area_apilada(g, "pozo", g["fecha_corte"].iloc[0], elegir_ventana("ventana_campo")), width="stretch")
+    st.caption("Áreas: producción mensual de los pozos del campo con pronóstico en este corte, apilada por pozo. A la derecha de la línea punteada, el año pronosticado: cada punto es el gasto promedio de esos 12 meses y la banda azul, el rango P90-P10.")
+
+    #el campo en todos los cortes: real contra modelo y Arps
+    st.subheader("En todos los cortes")
     todo = pron[pron["campo"] == campo]
     filas = []
     for c, t in todo.groupby("corte"):
@@ -249,7 +305,7 @@ def vista_campo():
     st.dataframe(tabla.set_index("Pozo").round(0), height=320, column_config={c: st.column_config.NumberColumn(format="localized") for c in ["P90", "P50", "P10", "Arps", "Real"]})
 
 
-# ------------------------------------------------------------------ vista 4: pozo tipo
+# ---- VISTA 4: POZO TIPO ----
 def vista_pozo_tipo():
     st.header("Pozo tipo")
     st.caption(f"Producción de los meses 4 a 15 de un pozo nuevo. Modelo: {META['modelo_escenario2']}, entrenado con {META['pozos_entrenamiento_pozo_tipo']:,} pozos.")
@@ -306,7 +362,7 @@ def vista_pozo_tipo():
         st.info("Esa formación tiene menos de 5 pozos; se pronostica sin datos de yacimiento.")
 
 
-# ------------------------------------------------------------------ vista 5: desempeño
+# ---- VISTA 5: DESEMPEÑO ----
 def vista_desempeño():
     st.header("Desempeño del modelo")
     prueba = pron[pron["conjunto"] == "Prueba"]

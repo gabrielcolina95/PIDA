@@ -22,6 +22,10 @@ Información de la CNH (Comisión Nacional de Hidrocarburos). Las fuentes crudas
 
 Los notebooks de `02_eda/` se corren en orden (00 a 04): cada uno usa los archivos que genera el anterior.
 
+## Uso de asistentes de IA
+
+Para programar me apoyé en asistentes de IA. El diseño del proyecto, las decisiones y la validación de los resultados son míos.
+
 ## Entorno
 
 ```

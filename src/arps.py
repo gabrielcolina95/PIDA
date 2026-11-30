@@ -1,35 +1,20 @@
-"""Línea base: declinación de Arps por pozo.
-
-    q(t) = qi / (1 + b * Di * t) ** (1 / b)
-
-con b entre 0 y 1: b = 0 es declinación exponencial, 0 < b < 1 hiperbólica y b = 1 armónica.
-
-- `ajustar_arps`: ajusta qi, Di y b a los meses con producción de la ventana de ajuste.
-- `pronosticar_corte`: ajusta todos los pozos de una fecha de corte y pronostica el aceite
-  de los 12 meses siguientes, con escenarios P90 / P50 / P10 por bootstrap de residuales.
-
-Bootstrap (método estándar, `metodo="reajuste"`): en cada réplica se arma un historial
-sintético (curva ajustada + residuales remuestreados por bloques), se **reajusta** la curva
-y se pronostica. Así los escenarios reflejan la incertidumbre de los parámetros del ajuste.
-Limitación: solo captura la incertidumbre del ajuste; no contempla cierres, reparaciones ni
-cambios de comportamiento del pozo.
-
-Solo se usa la producción anterior al corte.
-"""
+"""Línea base de Arps por pozo: q(t) = qi / (1 + b*Di*t)**(1/b), con b entre 0 y 1 (0 = exponencial, 1 = armónica).
+Aquí ajustamos la curva y sacamos P90 / P50 / P10 con bootstrap. Solo se usa la producción anterior al corte."""
 import numpy as np
 import pandas as pd
 from scipy.optimize import least_squares
 
 B_MIN = 1e-6
 
-# Malla de (b, Di) para reajustar las réplicas del bootstrap. Para cada pareja, el qi óptimo
-# (en logaritmo) tiene forma cerrada, así que el reajuste de las 100 réplicas es una sola operación matricial.
+# ---- MALLA DE (b, Di) ----
+#sirve para reajustar las réplicas del bootstrap: para cada pareja el qi óptimo (en log) sale en forma cerrada,
+#así el reajuste de las 100 réplicas es una sola operación matricial
 _MALLA_B, _MALLA_DI = np.meshgrid(np.linspace(0.0, 1.0, 11), np.concatenate([[0.0], np.geomspace(1e-3, 2.0, 60)]), indexing="ij")
 _MALLA_B, _MALLA_DI = _MALLA_B.ravel(), _MALLA_DI.ravel()
 
 
 def _caida_log(t):
-    """Matriz (parejas de la malla x tiempos) con ln(qi / q(t)): la caída en logaritmo de cada curva de la malla."""
+    """Regresa la matriz (parejas de la malla x tiempos) con ln(qi / q(t)): la caída en log de cada curva."""
     t = np.asarray(t, dtype="float64")[None, :]
     b, di = _MALLA_B[:, None], _MALLA_DI[:, None]
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -38,11 +23,8 @@ def _caida_log(t):
 
 
 def _reajustar_en_malla(t, lq_replicas, t_futuro):
-    """Reajusta cada réplica (filas de `lq_replicas`, en logaritmo) y regresa su gasto pronosticado en `t_futuro`.
-
-    Para cada pareja (b, Di) de la malla, ln(qi) óptimo es el promedio de ln(q) + caída; se elige la pareja de
-    menor suma de cuadrados.
-    """
+    """Reajusta cada réplica (filas de `lq_replicas`, en log) y regresa su gasto pronosticado en `t_futuro`."""
+    #para cada pareja (b, Di) el ln(qi) óptimo es el promedio de ln(q) + caída; nos quedamos con la de menor suma de cuadrados
     caida = _caida_log(t)                                         # (parejas, n)
     z = lq_replicas[:, None, :] + caida[None, :, :]               # (réplicas, parejas, n)
     ln_qi = z.mean(axis=2)
@@ -53,7 +35,7 @@ def _reajustar_en_malla(t, lq_replicas, t_futuro):
 
 
 def q_arps(t, qi, di, b):
-    """Gasto de Arps en el tiempo t (meses). Con b cercano a cero usa la forma exponencial."""
+    """Gasto de Arps en el mes t; si b es casi cero usamos la forma exponencial."""
     t = np.asarray(t, dtype="float64")
     if b < B_MIN:
         return qi * np.exp(-di * t)
@@ -61,21 +43,15 @@ def q_arps(t, qi, di, b):
 
 
 def ajustar_arps(t, q, min_puntos=3):
-    """Ajusta qi, Di y b por mínimos cuadrados sobre el logaritmo del gasto.
-
-    t: meses desde el inicio de la ventana; q: gasto (bpd). Solo se pasan los meses con
-    producción (los meses cerrados no entran al ajuste, pero sí cuentan en el tiempo).
-    Límites: qi > 0; 0 <= Di <= 2 por mes (no se permite que el gasto crezca); 0 <= b <= 1.
-
-    Se ajusta en logaritmo para que el error sea relativo y los residuales sirvan para
-    el bootstrap. Regresa (qi, Di, b, residuales en logaritmo) o None si hay menos de
-    `min_puntos` meses con producción.
-    """
+    """Ajusta qi, Di y b por mínimos cuadrados en el log del gasto; regresa (qi, Di, b, residuales en log) o None si faltan puntos."""
+    #solo se pasan los meses con producción (los cerrados no entran al ajuste, pero sí cuentan en el tiempo)
+    #límites: qi > 0, 0 <= Di <= 2 por mes (el gasto no puede crecer) y 0 <= b <= 1
+    #se ajusta en log para que el error sea relativo y los residuales sirvan para el bootstrap
     t, q = np.asarray(t, dtype="float64"), np.asarray(q, dtype="float64")
     if len(q) < min_puntos:
         return None
     lq = np.log(q)
-    # Arranque: declinación exponencial por regresión lineal de ln(q) contra t
+    #arranque: una exponencial, con la regresión lineal de ln(q) contra t
     pendiente, ordenada = np.polyfit(t, lq, 1) if np.ptp(t) > 0 else (0.0, lq.mean())
     x0 = [np.clip(ordenada, lq.min() - 2, lq.max() + 2), np.clip(-pendiente, 1e-4, 1.9), 0.5]
 
@@ -87,21 +63,22 @@ def ajustar_arps(t, q, min_puntos=3):
 
 
 def _pronostico_pozo(q_ventana, dias_futuro, n_bootstrap, bloque, rng, min_puntos, metodo="reajuste"):
-    """Ajuste y pronóstico de un pozo. `q_ventana` trae un valor por mes de la ventana (0 = cerrado)."""
+    """Ajusta y pronostica un pozo; `q_ventana` trae un valor por mes de la ventana (0 = cerrado)."""
     n = len(q_ventana)
     produce = q_ventana > 0
     t_futuro = np.arange(n, n + len(dias_futuro))
     ajuste = ajustar_arps(np.arange(n)[produce], q_ventana[produce], min_puntos)
     if ajuste is None:
-        # Sin puntos suficientes: se mantiene el promedio de los meses con producción
+        #sin puntos suficientes: dejamos el promedio de los meses con producción
         q_fut = np.full(len(dias_futuro), q_ventana[produce].mean() if produce.any() else 0.0)
         np_det = float((q_fut * dias_futuro).sum())
         return {"qi": np.nan, "di": np.nan, "b": np.nan, "n_puntos": int(produce.sum()), "np_arps": np_det, "p90": np_det, "p50": np_det, "p10": np_det}
     qi, di, b, res = ajuste
     q_fut = q_arps(t_futuro, qi, di, b)
     np_det = float((q_fut * dias_futuro).sum())
-    # Bootstrap por bloques de los residuales (en logaritmo): se toman tramos consecutivos para
-    # conservar que los errores de meses vecinos se parecen.
+    # ---- BOOTSTRAP ----
+    #remuestreamos los residuales (en log) por bloques de meses seguidos, porque los errores de meses vecinos se parecen
+    #ojo: esto solo capta la incertidumbre del ajuste; no ve cierres, reparaciones ni cambios de comportamiento del pozo
     m, h = len(res), len(dias_futuro)
     largo = m if metodo == "reajuste" else h
     n_bloques = int(np.ceil(largo / bloque))
@@ -109,12 +86,13 @@ def _pronostico_pozo(q_ventana, dias_futuro, n_bootstrap, bloque, rng, min_punto
     indices = (inicios[:, :, None] + np.arange(bloque)[None, None, :]) % m
     e = res[indices.reshape(n_bootstrap, -1)[:, :largo]]
     if metodo == "reajuste":
-        # Método estándar: historial sintético = curva ajustada + residuales remuestreados -> reajuste -> pronóstico
+        #método estándar: historial sintético = curva ajustada + residuales remuestreados -> reajuste -> pronóstico
+        #así los escenarios traen la incertidumbre de los parámetros del ajuste
         t_obs = np.arange(n)[produce]
         lq_sintetico = np.log(q_arps(t_obs, qi, di, b))[None, :] + e
         simulado = (_reajustar_en_malla(t_obs, lq_sintetico, t_futuro) * dias_futuro[None, :]).sum(axis=1)
     else:
-        # Método anterior ("residuales"): la curva queda fija y solo se le suma ruido a los 12 meses futuros
+        #método anterior ("residuales"): la curva se queda fija y solo le sumamos ruido a los 12 meses futuros
         simulado = (q_fut[None, :] * np.exp(e) * dias_futuro[None, :]).sum(axis=1)
     p90, p50, p10 = np.quantile(simulado, [0.10, 0.50, 0.90])   # convención PRMS: P90 es el cuantil 0.10
     return {"qi": qi, "di": di, "b": b, "n_puntos": int(produce.sum()), "np_arps": np_det, "p90": float(p90), "p50": float(p50), "p10": float(p10)}
@@ -122,19 +100,11 @@ def _pronostico_pozo(q_ventana, dias_futuro, n_bootstrap, bloque, rng, min_punto
 
 def pronosticar_corte(prod, corte, pozos, ventana=12, horizonte=12, n_bootstrap=100, bloque=6, min_puntos=3, semilla=0,
                       metodo="reajuste", col_id="Identificador", col_fecha="fecha", col_qo="qo_bpd"):
-    """Arps para todos los pozos de una fecha de corte.
-
-    prod: producción mensual en formato largo (mes ausente = cero).
-    corte: primer día del mes de corte. Solo se usan filas con fecha < corte.
-    pozos: identificadores de los pozos a pronosticar.
-    ventana: meses previos al corte que se usan para el ajuste (o los que tenga el pozo).
-    metodo: "reajuste" (bootstrap estándar, reajusta la curva en cada réplica) o "residuales"
-        (la curva queda fija y solo se suma ruido al pronóstico).
-
-    Regresa una fila por pozo con qi, Di, b, n_puntos (meses con producción en la ventana),
-    `np_arps` (pronóstico determinista, bbl), `p90`, `p50`, `p10` y `factor_operacion`
-    (fracción de los últimos 12 meses con producción, para la variante con factor de operación).
-    """
+    """Corre Arps para todos los pozos de un corte; regresa una fila por pozo con qi, Di, b, `np_arps`, p90, p50, p10 y `factor_operacion`."""
+    #ANTI-FUGA: solo se usan filas con fecha < corte (mes ausente = cero)
+    #ventana: meses antes del corte que entran al ajuste (o los que tenga el pozo)
+    #metodo "reajuste" = bootstrap estándar, reajusta la curva en cada réplica; "residuales" = curva fija y solo ruido en el pronóstico
+    #np_arps es el pronóstico determinista (bbl) y factor_operacion la fracción de los últimos 12 meses con producción
     corte = pd.Timestamp(corte)
     inicio = corte - pd.DateOffset(months=ventana)
     d = prod.loc[(prod[col_fecha] >= inicio) & (prod[col_fecha] < corte) & prod[col_id].isin(pozos), [col_id, col_fecha, col_qo]]
@@ -146,7 +116,7 @@ def pronosticar_corte(prod, corte, pozos, ventana=12, horizonte=12, n_bootstrap=
     rng = np.random.default_rng(semilla)
     filas = []
     for pozo, q in zip(ancho.index, ancho.to_numpy(dtype="float64")):
-        # La ventana empieza en el primer mes del pozo si es más reciente que el inicio de la ventana
+        #si el pozo es más nuevo que la ventana, arrancamos en su primer mes
         desde = max(0, (primer_mes[pozo].year - inicio.year) * 12 + primer_mes[pozo].month - inicio.month) if pd.notnull(primer_mes[pozo]) else 0
         q = q[desde:]
         r = _pronostico_pozo(q, dias_futuro, n_bootstrap, bloque, rng, min_puntos, metodo)

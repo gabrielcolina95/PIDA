@@ -1,14 +1,5 @@
-"""Escenario 2: pozo tipo (pozos nuevos, sin historial).
-
-Una fila por pozo. Se pronostica la producción de los meses 4 a 15 del pozo con lo que se
-conoce al terminar su mes 3: el gasto inicial (máximo de los meses 1 a 3) y atributos
-estáticos (geología, profundidad, trayectoria, ubicación y reservas del campo).
-
-- `construir_dataset`: arma el dataset a partir de la producción mensual.
-- `LineaBaseAnalogos`: el pozo tipo convencional, promedio de los pozos análogos de la
-  misma formación y cuenca.
-- `VARIABLES`: listas de variables del escenario.
-"""
+"""Escenario 2, pozo tipo (pozos nuevos, sin historial): una fila por pozo.
+Pronosticamos los meses 4 a 15 con lo que se sabe al terminar el mes 3: el gasto inicial y los atributos estáticos."""
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, RegressorMixin
@@ -29,17 +20,9 @@ TRAYECTORIA = {"VERTICAL": "Vertical", "HORIZONTAL": "Horizontal", "DIRECCIONAL"
 
 def construir_dataset(prod, ultimo_mes_con_datos, inicio_desde="2017-01-01", inicio_hasta="2024-12-01",
                       col_id="Identificador", col_fecha="fecha", col_qo="qo_bpd"):
-    """Una fila por pozo nuevo, con su gasto inicial y su respuesta.
-
-    - Mes 1: el primer mes con producción de aceite del pozo.
-    - `qo_inicial`: el mayor gasto de los meses 1 a 3 (hace de prueba de terminación).
-    - `np_m4_m15`: aceite de los meses 4 a 15 (bbl). Mes ausente = cero. Queda vacía si esos
-      12 meses no caben completos en los datos.
-    - `fecha_pronostico`: primer día del mes 4. Todo predictor debe ser anterior a esa fecha.
-
-    Solo entran pozos cuyo mes 1 está entre `inicio_desde` e `inicio_hasta` y que ya tienen
-    sus meses 1 a 3 dentro de los datos.
-    """
+    """Arma una fila por pozo nuevo, con su gasto inicial (`qo_inicial`) y su respuesta (`np_m4_m15`)."""
+    #mes 1 = el primer mes con aceite del pozo
+    #solo entran pozos con su mes 1 entre inicio_desde e inicio_hasta y que ya tienen sus meses 1 a 3 en los datos
     ultimo = pd.Timestamp(ultimo_mes_con_datos)
     d = prod[[col_id, col_fecha, col_qo]].copy()
     d[col_qo] = d[col_qo].astype("float64")
@@ -50,10 +33,13 @@ def construir_dataset(prod, ultimo_mes_con_datos, inicio_desde="2017-01-01", ini
     d["vol"] = d[col_qo] * d[col_fecha].dt.days_in_month
 
     out = inicio.to_frame()
+    #qo_inicial: el mayor gasto de los meses 1 a 3 (hace de prueba de terminación)
     out["qo_inicial"] = d[d["m"].between(1, 3)].groupby(col_id)[col_qo].max()
     out["meses_con_aceite_1_3"] = d[d["m"].between(1, 3) & (d[col_qo] > 0)].groupby(col_id).size()
+    #np_m4_m15: aceite de los meses 4 a 15 (bbl), mes ausente = cero. Queda vacía si esos 12 meses no caben completos en los datos
     out[RESPUESTA] = d[d["m"].between(4, 15)].groupby(col_id)["vol"].sum()
     out[RESPUESTA] = out[RESPUESTA].fillna(0.0)                       # sin filas en los meses 4 a 15 = produjo cero
+    #fecha_pronostico = primer día del mes 4. Ojo: todo predictor debe ser anterior a esa fecha
     out["fecha_pronostico"] = out["mes_inicio"] + pd.DateOffset(months=3)
     fin_respuesta = out["mes_inicio"] + pd.DateOffset(months=14)       # mes 15
     out.loc[fin_respuesta > ultimo, RESPUESTA] = np.nan                # respuesta incompleta: pozo por pronosticar
@@ -63,12 +49,7 @@ def construir_dataset(prod, ultimo_mes_con_datos, inicio_desde="2017-01-01", ini
 
 
 class LineaBaseAnalogos(BaseEstimator, RegressorMixin):
-    """Pozo tipo convencional: promedio de los pozos análogos de la misma formación y cuenca.
-
-    Si el grupo (formación + cuenca) tiene menos de `minimo` pozos de entrenamiento, se usa
-    la cuenca; si tampoco alcanza, todos los pozos. `predict` regresa el promedio (bbl);
-    `escenarios` regresa los cuantiles 0.10, 0.50 y 0.90 de los análogos (P90, P50 y P10).
-    """
+    """Pozo tipo convencional: el promedio de los pozos análogos de la misma formación y cuenca."""
 
     def __init__(self, minimo=5):
         self.minimo = minimo
@@ -81,6 +62,7 @@ class LineaBaseAnalogos(BaseEstimator, RegressorMixin):
         return self
 
     def _analogos(self, formacion, cuenca):
+        #si formación + cuenca tiene menos de `minimo` pozos de entrenamiento usamos la cuenca; si tampoco alcanza, todos
         if (formacion, cuenca) in self.grupos_:
             return self.grupos_[(formacion, cuenca)], "formación y cuenca"
         if cuenca in self.cuencas_:
@@ -88,9 +70,11 @@ class LineaBaseAnalogos(BaseEstimator, RegressorMixin):
         return self.todos_, "todos"
 
     def predict(self, X):
+        #el promedio de los análogos (bbl)
         return np.array([self._analogos(f, c)[0].mean() for f, c in zip(X["formacion_productora"], X["cuenca"])])
 
     def escenarios(self, X):
+        #cuantiles 0.10, 0.50 y 0.90 de los análogos = P90, P50 y P10
         q = np.array([np.quantile(self._analogos(f, c)[0], [0.10, 0.50, 0.90]) for f, c in zip(X["formacion_productora"], X["cuenca"])])
         return pd.DataFrame(q, columns=["p90", "p50", "p10"], index=X.index)
 

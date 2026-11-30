@@ -1,14 +1,5 @@
-"""Piezas comunes de los modelos del escenario 1 (pozos con historial).
-
-- `cargar_datos`: dataset del modelo y sus conjuntos.
-- `particion_temporal`: validación con ventana expansiva dentro de los cortes de entrenamiento.
-- `puntaje_wape`: WAPE en barriles para la búsqueda de hiperparámetros.
-- `construir_pipeline`: `Pipeline` con el `ColumnTransformer` del proyecto y un modelo.
-- `ajustar_cuantiles`: tres modelos (cuantiles 0.10, 0.50 y 0.90) para los escenarios P90, P50 y P10.
-- `guardar_resultado`: pronósticos y tiempos de cada modelo, para la tabla comparativa.
-
-La respuesta se entrena en log1p y todo error se mide en barriles, después de expm1.
-"""
+"""Piezas comunes de los modelos del escenario 1 (pozos con historial): datos, validación temporal, pipeline, cuantiles y guardado.
+La respuesta se entrena en log1p y todo error se mide en barriles, después de expm1."""
 from pathlib import Path
 import json
 import time
@@ -37,16 +28,10 @@ def cargar_datos():
 
 
 def particion_temporal(fechas_corte):
-    """Validación temporal con ventana expansiva.
-
-    Con los cortes de entrenamiento ordenados (2017 a 2021), cada pliegue entrena con todos
-    los cortes hasta el año t y valida con el corte t + 1: (2017 -> 2018), (2017-2018 -> 2019),
-    (2017-2019 -> 2020) y (2017-2020 -> 2021). Nunca se valida con datos anteriores a los de
-    entrenamiento.
-
-    fechas_corte: fechas de corte de las filas de entrenamiento, en el mismo orden que X.
-    Regresa una lista de (índices de entrenamiento, índices de validación) para scikit-learn.
-    """
+    """Validación temporal con ventana expansiva; regresa la lista de (índices de entrenamiento, índices de validación) para scikit-learn."""
+    #cada pliegue entrena con todos los cortes hasta el año t y valida con el t + 1:
+    #(2017 -> 2018), (2017-2018 -> 2019), (2017-2019 -> 2020) y (2017-2020 -> 2021)
+    #así nunca validamos con datos anteriores a los de entrenamiento. fechas_corte va en el mismo orden que X
     fechas = pd.Series(pd.to_datetime(np.asarray(fechas_corte))).reset_index(drop=True)
     cortes = sorted(fechas.unique())
     return [(np.flatnonzero((fechas < c).to_numpy()), np.flatnonzero((fechas == c).to_numpy())) for c in cortes[1:]]
@@ -56,7 +41,7 @@ def _wape_barriles(y_log_real, y_log_pred):
     return metricas.wape(car.a_barriles(y_log_real), car.a_barriles(y_log_pred))
 
 
-# Para GridSearchCV / RandomizedSearchCV: scikit-learn maximiza, así que el WAPE entra con signo negativo
+#para GridSearchCV / RandomizedSearchCV: scikit-learn maximiza, por eso el WAPE entra con signo negativo
 puntaje_wape = make_scorer(_wape_barriles, greater_is_better=False)
 
 
@@ -67,11 +52,9 @@ def variables_modelo(escenario="con_historial", tipo="arboles"):
 
 
 def construir_pipeline(modelo, escenario="con_historial", tipo="arboles", numericas=None, imputar=None):
-    """`Pipeline` = preprocesador (`ColumnTransformer`) + modelo.
-
-    tipo "lineal": imputa con la mediana por cuenca y estandariza. tipo "arboles": deja los vacíos
-    (con `imputar=True` los imputa con la mediana por cuenca, sin estandarizar).
-    """
+    """Arma el `Pipeline` = preprocesador (`ColumnTransformer`) + modelo."""
+    #tipo "lineal": imputa con la mediana por cuenca y estandariza. tipo "arboles": deja los vacíos
+    #(con imputar=True los imputa con la mediana por cuenca, sin estandarizar)
     num, cat, ind = variables_modelo(escenario, tipo)
     num = list(numericas) if numericas is not None else num
     lineal = tipo == "lineal"
@@ -80,13 +63,13 @@ def construir_pipeline(modelo, escenario="con_historial", tipo="arboles", numeri
 
 
 def tabla_X(df, escenario="con_historial", tipo="arboles", numericas=None):
-    """Tabla de entrada del pipeline para un escenario y tipo de modelo."""
+    """Regresa la tabla de entrada del pipeline para un escenario y tipo de modelo."""
     num, cat, ind = variables_modelo(escenario, tipo)
     return car.preparar_X(df, list(numericas) if numericas is not None else num, cat, ind)
 
 
 def validar_temporal(pipeline, X, y_log, fechas_corte):
-    """WAPE en barriles de cada pliegue de la validación temporal. Regresa una tabla por pliegue."""
+    """Regresa una tabla con el WAPE en barriles de cada pliegue de la validación temporal."""
     filas = []
     fechas = pd.Series(pd.to_datetime(np.asarray(fechas_corte)))
     for ent, val in particion_temporal(fechas_corte):
@@ -99,22 +82,16 @@ def validar_temporal(pipeline, X, y_log, fechas_corte):
 
 
 def ajustar_cuantiles(pipeline_de, X_ent, y_ent, cuantiles=(0.10, 0.50, 0.90)):
-    """Ajusta un pipeline por cuantil. `pipeline_de(cuantil)` regresa el pipeline sin ajustar.
-
-    Como el logaritmo conserva el orden, el cuantil de log1p(y) regresado con expm1 es el
-    cuantil de y: los escenarios se pueden entrenar en logaritmo.
-    Regresa ({cuantil: pipeline ajustado}, segundos).
-    """
+    """Ajusta un pipeline por cuantil (`pipeline_de(cuantil)` lo regresa sin ajustar); regresa ({cuantil: pipeline ajustado}, segundos)."""
+    #el log conserva el orden: el cuantil de log1p(y) regresado con expm1 es el cuantil de y, así que los escenarios se pueden entrenar en log
     inicio = time.time()
     modelos = {q: pipeline_de(q).fit(X_ent, y_ent) for q in cuantiles}
     return modelos, time.time() - inicio
 
 
 def escenarios(modelos_cuantil, X):
-    """P90, P50 y P10 en barriles (convención PRMS: P90 = cuantil 0.10). Ordena los tres si se cruzan.
-
-    Regresa (tabla con p90, p50, p10, fracción de filas donde se cruzaban).
-    """
+    """Regresa (tabla con p90, p50 y p10 en barriles, fracción de filas donde se cruzaban); si se cruzan, los ordena."""
+    #convención PRMS: P90 = cuantil 0.10
     crudo = np.column_stack([car.a_barriles(modelos_cuantil[q].predict(X)) for q in sorted(modelos_cuantil)])
     cruzados = (np.diff(crudo, axis=1) < 0).any(axis=1).mean()
     ordenado = np.sort(crudo, axis=1)
@@ -122,10 +99,8 @@ def escenarios(modelos_cuantil, X):
 
 
 def guardar_resultado(nombre, df, pred, escenarios_df=None, segundos_busqueda=np.nan, segundos_entrenamiento=np.nan, hiperparametros=None, modelo=None, extra=None):
-    """Guarda los pronósticos de un modelo (todas las filas del dataset), sus tiempos y, si se pasa, el modelo ajustado.
-
-    pred: pronóstico central en barriles, alineado con df. escenarios_df: tabla con p90, p50 y p10.
-    """
+    """Guarda los pronósticos de un modelo (todas las filas del dataset), sus tiempos y, si se pasa, el modelo ajustado."""
+    #pred: pronóstico central en barriles, alineado con df. escenarios_df: tabla con p90, p50 y p10
     PROCESSED.mkdir(parents=True, exist_ok=True)
     DIR_MODELOS.mkdir(parents=True, exist_ok=True)
     out = df[["Identificador", "fecha_corte", "conjunto"]].copy()
@@ -142,7 +117,7 @@ def guardar_resultado(nombre, df, pred, escenarios_df=None, segundos_busqueda=np
 
 
 def resumen_conjuntos(df, pred, p90=None, p10=None):
-    """Métricas del proyecto en entrenamiento y en prueba, para un pronóstico alineado con df."""
+    """Regresa las métricas del proyecto en entrenamiento y en prueba, para un pronóstico alineado con df."""
     filas = {}
     for conjunto in ["Entrenamiento", "Prueba"]:
         m = (df["conjunto"] == conjunto).to_numpy()
@@ -152,36 +127,31 @@ def resumen_conjuntos(df, pred, p90=None, p10=None):
 
 
 class RespuestaRelativa(BaseEstimator, RegressorMixin):
-    """Entrena el pipeline con la respuesta relativa al último gasto del pozo.
-
-    En vez de pronosticar y_log = log1p(np_12m_futura), el modelo interno pronostica
-    y_log - log1p(qo_ultimo x 365): cuánto se va a desviar el pozo de "seguir igual que el
-    último mes". Al predecir se le vuelve a sumar esa base, así que la salida sigue siendo
-    y_log. Ayuda a los árboles, que no extrapolan bien el nivel de producción.
-    """
+    """Entrena el pipeline con la respuesta relativa al último gasto del pozo; la salida sigue siendo y_log."""
 
     def __init__(self, pipeline, columna="log_qo_ultimo"):
         self.pipeline = pipeline
         self.columna = columna
 
     def _base(self, X):
+        #la base es log1p(qo_ultimo x 365): "seguir igual que el último mes"
         return np.log1p(np.expm1(X[self.columna].to_numpy(dtype="float64")) * 365.0)
 
     def fit(self, X, y, **params):
+        #el modelo de adentro aprende y_log - base, o sea cuánto se va a desviar el pozo de seguir igual
+        #esto ayuda a los árboles, que no extrapolan bien el nivel de producción
         self.pipeline_ = clone(self.pipeline).fit(X, np.asarray(y, dtype="float64") - self._base(X), **params)
         return self
 
     def predict(self, X, **params):
         pred = self.pipeline_.predict(X, **params)
         base = self._base(X)
+        #al predecir le volvemos a sumar la base
         return pred + (base[:, None] if np.ndim(pred) == 2 else base)
 
 
 def buscar_hiperparametros(estimador, espacio, X, y_log, fechas_corte, n_iter=20, semilla=SEMILLA, n_jobs=1):
-    """Búsqueda aleatoria de hiperparámetros con la validación temporal y el WAPE en barriles.
-
-    Regresa (búsqueda ajustada, segundos, tabla con las mejores combinaciones).
-    """
+    """Búsqueda aleatoria de hiperparámetros con la validación temporal y el WAPE en barriles; regresa (búsqueda ajustada, segundos, tabla con las mejores)."""
     inicio = time.time()
     busqueda = RandomizedSearchCV(estimador, espacio, n_iter=n_iter, cv=particion_temporal(fechas_corte), scoring=puntaje_wape,
                                   random_state=semilla, n_jobs=n_jobs, refit=False)

@@ -1,14 +1,8 @@
-"""Prepara los archivos que usa el tablero, ya seudonimizados, en data/app/.
-
-Se corre una vez (y cada vez que cambien los pronósticos):
-
-    .venv\\Scripts\\python app\\preparar_datos.py
-
-Todo pasa por `src/seudonimizar.py`: en data/app/ no queda ningún nombre real de pozo ni
-de campo, ni identificadores, ni coordenadas geográficas, ni datos crudos del reporte de
-yacimientos. La posición de los pozos se guarda como distancias en kilómetros respecto a
-un origen arbitrario, solo para dibujar el mapa de puntos.
-"""
+"""Prepara los archivos que usa el tablero, ya seudonimizados, en data/app/. Se corre una vez y cada vez que cambien los pronósticos."""
+#se corre con: .venv\Scripts\python app\preparar_datos.py
+#todo pasa por src/seudonimizar.py: en data/app/ no queda ningún nombre real de pozo ni de campo, ni identificadores,
+#ni coordenadas geográficas, ni datos crudos de yacimientos. La posición de los pozos se guarda en km respecto a
+#un origen arbitrario, solo para dibujar el mapa de puntos
 from pathlib import Path
 import json
 import sys
@@ -33,7 +27,7 @@ INTERIM, PROCESSED, APP = RAIZ / "data" / "interim", RAIZ / "data" / "processed"
 APP.mkdir(parents=True, exist_ok=True)
 LLAVE = ["Identificador", "fecha_corte"]
 
-# Nombres legibles de las variables, para la vista de pozo
+#nombres legibles de las variables, para la vista de pozo
 ETIQUETAS = {
     "log_qo_ultimo": "Gasto del último mes", "log_qo_prom_3m": "Gasto promedio de 3 meses", "log_qo_prom_12m": "Gasto promedio de 12 meses",
     "log_qo_inicial": "Gasto inicial", "razon_ult_3m": "Último mes contra el trimestre", "razon_3m_12m": "Trimestre contra el año",
@@ -58,7 +52,7 @@ def etiqueta(variable):
 
 
 def posiciones_km(tabla):
-    """Posición relativa de cada pozo (km respecto a un origen arbitrario). No se guardan latitud ni longitud."""
+    """Regresa la posición relativa de cada pozo (km respecto a un origen arbitrario); la latitud y la longitud no se guardan."""
     con = tabla.dropna(subset=["latitud", "longitud"])
     g = geopandas.GeoSeries(geopandas.points_from_xy(con["longitud"], con["latitud"]), crs="EPSG:4326").to_crs(epsg=6372)
     x = pd.Series(g.x.to_numpy(), index=con.index)
@@ -66,7 +60,7 @@ def posiciones_km(tabla):
     return ((x - ORIGEN[0]) / 1000).round(1).reindex(tabla.index), ((y - ORIGEN[1]) / 1000).round(1).reindex(tabla.index)
 
 
-# ---------------------------------------------------------------- nombres ficticios
+# ---- NOMBRES FICTICIOS ----
 pozos_inv = pd.read_parquet(INTERIM / "pozos.parquet")
 se.actualizar_pozos(pozos_inv["Identificador"])
 glosario = pd.read_csv(RAIZ / "data" / "ref" / "glosario_campos.csv", dtype=str, keep_default_na=False)
@@ -77,7 +71,7 @@ todos = pozos_inv.dropna(subset=["latitud", "longitud"])
 g_todos = geopandas.GeoSeries(geopandas.points_from_xy(todos["longitud"], todos["latitud"]), crs="EPSG:4326").to_crs(epsg=6372)
 ORIGEN = (float(g_todos.x.mean()) + 137_000.0, float(g_todos.y.mean()) - 59_000.0)   # origen arbitrario, desplazado
 
-# ---------------------------------------------------------------- escenario 1
+# ---- ESCENARIO 1 ----
 df = pd.read_parquet(PROCESSED / "dataset_modelo.parquet")
 lgbm = pd.read_parquet(PROCESSED / "pred_lightgbm.parquet")
 arps = pd.read_parquet(PROCESSED / "pred_arps.parquet")
@@ -92,7 +86,7 @@ pron_s = se.seudonimizar(pron)
 se.verificar(pron_s, NOMBRES_REALES)
 pron_s.to_parquet(APP / "pronosticos.parquet", index=False)
 
-# Historia mensual desde 2015 de los pozos del dataset
+#historia mensual desde 2015 de los pozos del dataset
 ids = df["Identificador"].unique()
 prod = pd.read_parquet(INTERIM / "produccion_pozo_mes.parquet", columns=["Identificador", "fecha", "qo_bpd"])
 hist = prod[prod["Identificador"].isin(ids) & (prod["fecha"] >= "2015-01-01")].copy()
@@ -100,7 +94,7 @@ hist["qo_bpd"] = hist["qo_bpd"].round(1)
 hist_s = se.seudonimizar(hist)[["id_pozo", "fecha", "qo_bpd"]]
 hist_s.to_parquet(APP / "historia.parquet", index=False)
 
-# SHAP del modelo oficial (LightGBM, P50) para las filas de prueba y de pronóstico: las 6 variables que más mueven cada pronóstico
+#SHAP del modelo oficial (LightGBM, P50) para prueba y pronóstico: nos quedamos con las 6 variables que más mueven cada pronóstico
 objeto = joblib.load(mo.DIR_MODELOS / "lightgbm.joblib")
 pipeline = objeto.pipeline_ if hasattr(objeto, "pipeline_") else objeto
 X = mo.tabla_X(df, "con_historial", "arboles")
@@ -121,7 +115,7 @@ importancia.to_csv(APP / "importancia_escenario1.csv", index=False, encoding="ut
 for nombre in ["tabla_comparativa_escenario1.csv", "tabla_comparativa_escenario2.csv", "tabla_experimento_regional.csv"]:
     pd.read_csv(PROCESSED / nombre, encoding="utf-8-sig").to_csv(APP / nombre, index=False, encoding="utf-8-sig")
 
-# ---------------------------------------------------------------- escenario 2: pozo tipo
+# ---- ESCENARIO 2: POZO TIPO ----
 dpt = pd.read_parquet(PROCESSED / "dataset_pozo_tipo.parquet")
 ppt = pd.read_parquet(PROCESSED / "pred_pozo_tipo.parquet")
 assert (dpt["Identificador"].to_numpy() == ppt["Identificador"].to_numpy()).all()
@@ -134,8 +128,8 @@ tipo_s = se.seudonimizar(tipo)
 se.verificar(tipo_s, NOMBRES_REALES)
 tipo_s.to_parquet(APP / "pozo_tipo.parquet", index=False)
 
-# Modelo en vivo: Random Forest por cuantiles (el oficial del pozo tipo), con la misma configuración del notebook 08,
-# entrenado con todos los pozos que ya tienen su respuesta completa (entrenamiento + prueba)
+#modelo en vivo: Random Forest por cuantiles (el oficial del pozo tipo), con la misma configuración del notebook 08,
+#entrenado con todos los pozos que ya tienen su respuesta completa (entrenamiento + prueba)
 con_resp = dpt["np_m4_m15"].notnull().to_numpy()
 Xp = car.preparar_X(dpt, pt.NUMERICAS["arboles"], pt.CATEGORICAS, pt.INDICADORES)
 pre = car.construir_preprocesador(pt.NUMERICAS["arboles"], pt.CATEGORICAS, pt.INDICADORES, imputar=False, escalar=False, frecuencia_minima=15)
@@ -143,8 +137,8 @@ rf = RandomForestQuantileRegressor(n_estimators=300, min_samples_leaf=20, max_fe
 modelo_tipo = mo.RespuestaRelativa(Pipeline([("preprocesar", pre), ("modelo", rf)]), columna="log_qo_inicial").fit(Xp[con_resp], dpt.loc[con_resp, "y_log"])
 joblib.dump(modelo_tipo, APP / "modelo_pozo_tipo.joblib")
 
-# Perfiles para llenar el formulario del pozo tipo: valores típicos (medianas) por cuenca y formación, y por cuenca y provincia.
-# Son agregados; no hay ningún yacimiento ni campo individual.
+#perfiles para llenar el formulario del pozo tipo: valores típicos (medianas) por cuenca y formación, y por cuenca y provincia
+#son agregados: aquí no hay ningún yacimiento ni campo individual
 base = dpt[con_resp].copy()
 num_geo = ["edad_ma"] + pt.GEOLOGICAS
 perf_formacion = base.dropna(subset=["formacion_productora"]).groupby(["cuenca", "formacion_productora"]).agg(
@@ -158,12 +152,12 @@ perf_zona = base.dropna(subset=["provincia_geologica"]).groupby(["cuenca", "prov
     log_reservas_1p_recuperables=("log_reservas_1p_recuperables", "median"), log_reservas_1p_remanentes=("log_reservas_1p_remanentes", "median"), fraccion_recuperada=("fraccion_recuperada", "median"),
     qo_inicial_mediana=("qo_inicial", "median")).reset_index()
 perf_zona = perf_zona[perf_zona["pozos"] >= 5]
-# La latitud y la longitud de la zona son un insumo interno del modelo (mediana de la zona); el tablero no las muestra
+#la latitud y la longitud de la zona son un insumo interno del modelo (mediana de la zona); el tablero no las muestra
 perf_zona.to_parquet(APP / "perfil_zona.parquet", index=False)
 analogos_cuenca = base.groupby("cuenca")["np_m4_m15"].agg(pozos="size", analogos_promedio="mean", analogos_p90=lambda s: s.quantile(0.10), analogos_p50="median", analogos_p10=lambda s: s.quantile(0.90)).reset_index()
 analogos_cuenca[analogos_cuenca["pozos"] >= 5].to_parquet(APP / "analogos_cuenca.parquet", index=False)
 
-# ---------------------------------------------------------------- resumen
+# ---- RESUMEN ----
 meta = {
     "generado": pd.Timestamp.now().strftime("%d/%m/%Y %H:%M"), "ultimo_mes_con_datos": "enero de 2025",
     "modelo_escenario1": "LightGBM global (cuantiles 0.10, 0.50 y 0.90)", "modelo_escenario2": "Random Forest por cuantiles",

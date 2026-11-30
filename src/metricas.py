@@ -1,15 +1,12 @@
-"""Métricas del proyecto (AGENTS.md, sección 6). Todas se calculan en barriles.
-
-Convención PRMS de los escenarios: P90 es el conservador (cuantil 0.10), P50 el medio
-y P10 el optimista (cuantil 0.90).
-"""
+"""Métricas del proyecto, todas en barriles.
+Convención PRMS: P90 es el conservador (cuantil 0.10), P50 el medio y P10 el optimista (cuantil 0.90)."""
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, r2_score
 
 
 def wape(real, pronostico):
-    """Error absoluto ponderado: suma de |real - pronóstico| entre la suma de lo real."""
+    """WAPE: suma de |real - pronóstico| entre la suma de lo real."""
     real, pronostico = np.asarray(real, dtype="float64"), np.asarray(pronostico, dtype="float64")
     return np.abs(real - pronostico).sum() / real.sum()
 
@@ -20,13 +17,10 @@ def sesgo(real, pronostico):
 
 
 def sesgo_por_campo(real, pronostico, campo, tolerancia=0.10):
-    """Sesgo de cada campo y qué parte cumple el criterio de ±10%.
-
-    Regresa (tabla por campo, % de campos dentro de la tolerancia, % del aceite real que
-    está en campos dentro de la tolerancia). Solo cuentan los campos con producción real.
-    """
+    """Regresa (sesgo por campo, % de campos dentro de la tolerancia, % del aceite real que está en esos campos)."""
     t = pd.DataFrame({"real": np.asarray(real, dtype="float64"), "pronostico": np.asarray(pronostico, dtype="float64"), "campo": np.asarray(campo)})
     g = t.groupby("campo")[["real", "pronostico"]].sum()
+    #solo cuentan los campos con producción real
     g = g[g["real"] > 0]
     g["sesgo"] = g["pronostico"] / g["real"] - 1
     dentro = g["sesgo"].abs() <= tolerancia
@@ -51,7 +45,7 @@ def pinball_escenarios(real, p90, p50, p10):
 
 
 def resumen(real, pronostico, campo=None, p90=None, p10=None):
-    """Diccionario con las métricas del proyecto para un pronóstico."""
+    """Regresa un diccionario con las métricas del proyecto para un pronóstico."""
     out = {
         "filas": len(real),
         "WAPE %": wape(real, pronostico) * 100,
