@@ -13,7 +13,9 @@ Entregas/
 docs/
 
 # Datos intermedios: llevan nombres reales de pozos
-data/
+# Solo se suben los del tablero (data/app/), que ya van con nombres ficticios
+data/*
+!data/app/
 
 # Entorno de Python
 .venv/

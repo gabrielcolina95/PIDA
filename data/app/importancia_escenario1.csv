@@ -1,0 +1,42 @@
+﻿variable,efecto,porcentaje
+Gasto del último mes,0.09245649989107449,17.3
+Último mes contra el trimestre,0.061221296450555344,11.5
+Trimestre contra el año,0.058006152550104904,10.9
+Producción acumulada,0.034338018125482435,6.4
+Tendencia de 12 meses,0.028312858875549348,5.3
+Pozos previos del campo,0.023975050031400245,4.5
+Historial del campo,0.01844479819421598,3.5
+Historial de la formación,0.017923964151530997,3.4
+Corte de agua,0.01735707893644185,3.2
+Reserva recuperable del campo,0.014003916286360198,2.6
+Fracción recuperada del campo,0.01311247335053407,2.5
+Permeabilidad,0.013008331902286422,2.4
+Periodo geológico,0.012514590150972274,2.3
+Gasto de hace 2 meses,0.012019722888767752,2.2
+Edad del pozo,0.011227038512545954,2.1
+Ubicación (este-oeste),0.010320344268809133,1.9
+Reserva remanente del campo,0.009805194124156574,1.8
+Gasto promedio de 12 meses,0.009346132564071156,1.7
+Ubicación (norte-sur),0.009114898130426872,1.7
+Profundidad del yacimiento,0.00826283602937263,1.5
+Relación gas-aceite,0.0070281314864177585,1.3
+Gasto de hace 12 meses,0.006662137845834983,1.2
+Densidad del aceite (°API),0.006241508243801637,1.2
+Porosidad,0.004868128593164728,0.9
+Gasto de hace 6 meses,0.0043963655319456335,0.8
+Gasto inicial,0.003936214711593863,0.7
+Meses cerrado (últimos 12),0.003808220580822411,0.7
+Año contra el gasto inicial,0.0037080635804204337,0.7
+Gasto promedio de 3 meses,0.003386713251617539,0.6
+Presión inicial,0.003346718098432212,0.6
+Edad geológica,0.0031442596814786595,0.6
+Gasto de hace 3 meses,0.002800012329603573,0.5
+Temperatura del yacimiento,0.002102099985715922,0.4
+Provincia geológica,0.001992347909079885,0.4
+Litología,0.0019023495777381319,0.4
+Cuenca,0.0005052223224385995,0.1
+Campo sin reserva,0.0,0.0
+Sin historial para la tendencia,0.0,0.0
+Sin datos de yacimiento,0.0,0.0
+Ubicación,0.0,0.0
+Ubicación aproximada,0.0,0.0

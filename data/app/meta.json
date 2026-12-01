@@ -1,0 +1,10 @@
+{
+ "generado": "30/11/2026 22:34",
+ "ultimo_mes_con_datos": "enero de 2025",
+ "modelo_escenario1": "LightGBM global (cuantiles 0.10, 0.50 y 0.90)",
+ "modelo_escenario2": "Random Forest por cuantiles",
+ "pozos_escenario1": 8139,
+ "filas_escenario1": 39831,
+ "pozos_escenario2": 1144,
+ "pozos_entrenamiento_pozo_tipo": 1034
+}
