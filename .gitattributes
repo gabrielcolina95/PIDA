@@ -1,3 +1,4 @@
-*.ipynb filter=nbstripout
-*.zpln filter=nbstripout
+# Los notebooks se suben CON salidas (pozos y campos con nombre ficticio).
+# El de yacimientos es la excepción: git le quita las salidas al subir.
+02_eda/03_yacimiento_campo.ipynb filter=nbstripout
 *.ipynb diff=ipynb

@@ -107,3 +107,38 @@ def verificar(df, nombres_reales=None):
             encontrados = set(texto[c].str.upper().unique()) & reales
             assert not encontrados, f"Nombres reales en la columna {c}: {sorted(encontrados)[:5]}"
     return True
+
+
+# ---- PARA MOSTRAR EN LOS NOTEBOOKS ----
+#columnas que traen el nombre de un pozo o de un campo en alguna de las fuentes: al mostrar una tabla se quitan
+NOMBRES_POZO = ["nombre", "nombre_norm", "Nombre_del_pozo", "nombre_pozo", "pozo_inv", "pozo_norm"]
+NOMBRES_CAMPO = ["campo", "campo_norm", "nombre_canonico", "llave_alfanumerica", "CAMPO_OFICIAL", "CAMPO_SIH", "nombre_campo", "Campo", "asignacion", "Asignación_o_Contrato", "denominacion", "detalle_cruce"]
+COORDENADAS = ["latitud", "longitud", "geometry", "x", "y"]
+
+
+def pozo_ficticio(identificadores):
+    """Cambia una serie (o índice) de Identificador por su nombre ficticio (POZO-00001...)."""
+    s = pd.Series(identificadores)
+    return s.map(lambda v: _mapas()["pozo"].get(str(int(v)), "POZO-?????") if pd.notnull(v) else v)
+
+
+def campo_ficticio(campo_ids):
+    """Cambia una serie (o índice) de campo_id por su nombre ficticio (CAMPO-0001...); los vacíos quedan como «Sin campo»."""
+    s = pd.Series(campo_ids)
+    return s.map(lambda v: _mapas()["campo"].get(v, "CAMPO-????") if pd.notnull(v) else "Sin campo")
+
+
+def ficticio(df, quitar=()):
+    """Copia de una tabla lista para MOSTRAR: pozo y campo con nombre ficticio, sin identificadores, nombres reales ni coordenadas."""
+    #no cambia los datos: se usa solo en la última línea de una celda (head, sample, tablas de resumen)
+    out = df.reset_index() if (set(df.index.names) & {"Identificador", "campo_id"}) else df.copy()
+    nuevas = {}
+    if "Identificador" in out:
+        nuevas["pozo"] = pozo_ficticio(out["Identificador"]).to_numpy()
+    if "campo_id" in out:
+        nuevas["campo"] = campo_ficticio(out["campo_id"]).to_numpy()
+    fuera = ["Identificador", "campo_id"] + NOMBRES_POZO + NOMBRES_CAMPO + COORDENADAS + list(quitar)
+    out = out.drop(columns=[c for c in fuera if c in out.columns])
+    for nombre, valores in reversed(list(nuevas.items())):
+        out.insert(0, nombre, valores)
+    return out
