@@ -1,6 +1,27 @@
 [theme]
 base = "light"
 primaryColor = "#257de0"
+font = "IBM Plex Sans, sans-serif"
+headingFont = "Space Grotesk, IBM Plex Sans, sans-serif"
+codeFont = "IBM Plex Mono, monospace"
+
+[[theme.fontFaces]]
+family = "Space Grotesk"
+url = "app/static/SpaceGrotesk.ttf"
+weight = "300 700"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/IBMPlexSans.ttf"
+weight = "100 700"
+
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/IBMPlexMono-Regular.ttf"
+weight = "400"
+
+[server]
+enableStaticServing = true
 
 [browser]
 gatherUsageStats = false

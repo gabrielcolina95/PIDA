@@ -150,10 +150,14 @@ perf_formacion.to_parquet(APP / "perfil_formacion.parquet", index=False)
 perf_zona = base.dropna(subset=["provincia_geologica"]).groupby(["cuenca", "provincia_geologica", "ubicacion"]).agg(
     pozos=("Identificador", "size"), latitud=("latitud", "median"), longitud=("longitud", "median"), prof_total_m=("prof_total_m", "median"), prof_vertical_m=("prof_vertical_m", "median"),
     log_reservas_1p_recuperables=("log_reservas_1p_recuperables", "median"), log_reservas_1p_remanentes=("log_reservas_1p_remanentes", "median"), fraccion_recuperada=("fraccion_recuperada", "median"),
-    qo_inicial_mediana=("qo_inicial", "median")).reset_index()
+    qo_inicial_mediana=("qo_inicial", "median"), qo_p10=("qo_inicial", lambda s: s.quantile(0.10)), qo_p90=("qo_inicial", lambda s: s.quantile(0.90))).reset_index()
 perf_zona = perf_zona[perf_zona["pozos"] >= 5]
 #la latitud y la longitud de la zona son un insumo interno del modelo (mediana de la zona); el tablero no las muestra
 perf_zona.to_parquet(APP / "perfil_zona.parquet", index=False)
+#qué formaciones son comunes en cada zona y con cuánto arrancan sus pozos: para ordenar el formulario y dar pistas (solo agregados)
+zona_formacion = base.dropna(subset=["provincia_geologica", "formacion_productora"]).groupby(["cuenca", "provincia_geologica", "ubicacion", "formacion_productora"]).agg(
+    pozos=("Identificador", "size"), qo_p10=("qo_inicial", lambda s: s.quantile(0.10)), qo_p50=("qo_inicial", "median"), qo_p90=("qo_inicial", lambda s: s.quantile(0.90)), prof_total_m=("prof_total_m", "median")).reset_index()
+zona_formacion[zona_formacion["pozos"] >= 3].to_parquet(APP / "zona_formacion.parquet", index=False)
 analogos_cuenca = base.groupby("cuenca")["np_m4_m15"].agg(pozos="size", analogos_promedio="mean", analogos_p90=lambda s: s.quantile(0.10), analogos_p50="median", analogos_p10=lambda s: s.quantile(0.90)).reset_index()
 analogos_cuenca[analogos_cuenca["pozos"] >= 5].to_parquet(APP / "analogos_cuenca.parquet", index=False)
 
